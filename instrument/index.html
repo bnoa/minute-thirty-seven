@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instrument Truchet</title>
+<style>
+  :root { --noir:#0a0a0c; --case:#161619; --gris:#44464c; --orange:#ff6a00; --blanc:#f0f3f6; }
+  body { margin:0; min-height:100vh; background:var(--noir); color:var(--blanc);
+         font-family: Futura, "Avenir Next", Helvetica, sans-serif; display:flex; flex-direction:column;
+         align-items:center; justify-content:center; gap:22px; padding:16px; box-sizing:border-box; }
+  h1 { margin:0; font-weight:700; letter-spacing:.04em; font-size:clamp(28px,6vw,52px); }
+  p { margin:0; color:#8a8e95; font-size:15px; text-align:center; max-width:560px; line-height:1.5; }
+  svg { width:min(86vw,440px); height:auto; background:var(--case); cursor:pointer; touch-action:manipulation; }
+  .arc { fill:none; stroke:var(--gris); stroke-width:9; transition: stroke .35s; }
+  .on .arc { stroke:var(--orange); transition:none; }
+  .barre { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; }
+  button { background:none; color:var(--blanc); border:1px solid #33353a; padding:10px 18px; font:inherit;
+           font-size:15px; cursor:pointer; border-radius:2px; }
+  button:hover { border-color:var(--orange); color:var(--orange); }
+  #jouer.actif { background:var(--orange); color:var(--noir); border-color:var(--orange); }
+</style>
+</head>
+<body>
+  <h1>INSTRUMENT TRUCHET</h1>
+  <svg id="grille" viewBox="0 0 400 400" aria-label="Grille de 4 par 4 tuiles de Truchet"></svg>
+  <div class="barre">
+    <button id="jouer">▶ Jouer</button>
+    <button id="hasard">Au hasard</button>
+    <button id="s1">Sous-verre 1</button>
+  </div>
+  <p>Cliquez une case pour la tourner. Lecture colonne par colonne, de bas en haut :
+     chaque case a deux sens : l'un fait monter la note, l'autre la fait descendre (pentatonique de ré, 104 bpm).
+     Les lignes se raccordent toujours, comme sur les sous-verres.</p>
+<script>
+const N = 4, C = 100, PAS = 60 / 104 / 4;
+const GAMME = [0, 2, 4, 7, 9], RE = 293.66;
+// Sous-verre 1 : tirage de truchet.py (random.Random(1).randint(0,1) ×16), contrôlé contre Python le 23/11.
+const SOUS_VERRE_1 = [0,0,1,0,1,1,1,1,0,0,1,0,1,1,0,1];
+let cases = SOUS_VERRE_1.slice(), audio = null, lecture = null, pas = 0;
+
+function freq(d) { const o = Math.floor(d / 5), k = ((d % 5) + 5) % 5; return RE * 2 ** (o + GAMME[k] / 12); }
+
+function arcs(i, j, o) {            // i colonne, j ligne depuis le bas ; arcs centrés sur deux coins opposés
+  const X = i * C, Y = (N - 1 - j) * C, r = C / 2;
+  return o === 0
+    ? [`M ${X} ${Y + C - r} A ${r} ${r} 0 0 1 ${X + r} ${Y + C}`, `M ${X + C} ${Y + r} A ${r} ${r} 0 0 1 ${X + C - r} ${Y}`]
+    : [`M ${X + r} ${Y + C} A ${r} ${r} 0 0 1 ${X + C} ${Y + C - r}`, `M ${X + C - r} ${Y} A ${r} ${r} 0 0 1 ${X} ${Y + r}`];
+}
+
+function dessiner() {
+  const g = document.getElementById("grille");
+  g.innerHTML = "";
+  cases.forEach((o, k) => {
+    const i = Math.floor(k / N), j = k % N;
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    t.setAttribute("id", "c" + k);
+    const fond = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    Object.entries({ x: i * C, y: (N - 1 - j) * C, width: C, height: C, fill: "transparent" })
+      .forEach(([a, v]) => fond.setAttribute(a, v));
+    t.appendChild(fond);
+    arcs(i, j, o).forEach(d => {
+      const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      p.setAttribute("d", d); p.setAttribute("class", "arc"); t.appendChild(p);
+    });
+    t.addEventListener("click", () => { cases[k] ^= 1; dessiner(); note(melodie()[k], 0.5); });
+    g.appendChild(t);
+  });
+}
+
+function melodie() {                // même règle que musique.py
+  let d = 5; return cases.map(o => (d = Math.max(0, Math.min(12, d + (o === 0 ? 1 : -1)))));
+}
+
+function note(d, vol, quand) {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  const t0 = quand || audio.currentTime, f = freq(d);
+  [[1, 1], [2.01, 0.35], [3.02, 0.12]].forEach(([h, a]) => {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = f * h; o.connect(g); g.connect(audio.destination);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol * a * 0.3, t0 + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.2);
+    o.start(t0); o.stop(t0 + 1.25);
+  });
+}
+
+function tic() {
+  const m = melodie(), k = pas % 16;
+  const doux = k && cases[k] === cases[k - 1];
+  note(m[k], doux ? 0.55 : 1);
+  const el = document.getElementById("c" + k);
+  if (el) { el.classList.add("on"); setTimeout(() => el.classList.remove("on"), PAS * 1000 * 0.9); }
+  pas++;
+}
+
+document.getElementById("jouer").onclick = e => {
+  if (lecture) { clearInterval(lecture); lecture = null; e.target.textContent = "▶ Jouer"; e.target.classList.remove("actif"); return; }
+  pas = 0; tic(); lecture = setInterval(tic, PAS * 1000);
+  e.target.textContent = "■ Arrêter"; e.target.classList.add("actif");
+};
+document.getElementById("hasard").onclick = () => { cases = cases.map(() => Math.random() < 0.5 ? 0 : 1); dessiner(); };
+document.getElementById("s1").onclick = () => { cases = SOUS_VERRE_1.slice(); dessiner(); };
+dessiner();
+</script>
+</body>
+</html>
