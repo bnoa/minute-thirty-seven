@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -23,21 +23,25 @@
 </head>
 <body>
   <h1>INSTRUMENT TRUCHET</h1>
-  <svg id="grille" viewBox="0 0 400 400" aria-label="Grille de 4 par 4 tuiles de Truchet"></svg>
+  <svg id="grille" viewBox="0 0 400 400" aria-label="A 4 by 4 grid of Truchet tiles"></svg>
   <div class="barre">
-    <button id="jouer">▶ Jouer</button>
-    <button id="hasard">Au hasard</button>
-    <button id="s1">Sous-verre 1</button>
+    <button id="jouer">▶ Play</button>
+    <button id="hasard">Random</button>
+    <button id="s1">Coaster 1</button>
+    <button id="copier">Copy link</button>
   </div>
-  <p>Cliquez une case pour la tourner. Lecture colonne par colonne, de bas en haut :
-     chaque case a deux sens : l'un fait monter la note, l'autre la fait descendre (pentatonique de ré, 104 bpm).
-     Les lignes se raccordent toujours, comme sur les sous-verres.</p>
+  <p>Your melody lives at: <span id="lien" style="color:var(--orange);word-break:break-all"></span></p>
+  <p>Click a tile to turn it. The loop reads column by column, bottom to top: each tile has two ways, one moves the note up, the other moves it down (D pentatonic, 104 bpm). The lines always connect, like on the coasters. Share your melody with its link.</p>
 <script>
 const N = 4, C = 100, PAS = 60 / 104 / 4;
 const GAMME = [0, 2, 4, 7, 9], RE = 293.66;
 // Sous-verre 1 : tirage de truchet.py (random.Random(1).randint(0,1) ×16), contrôlé contre Python le 23/11.
 const SOUS_VERRE_1 = [0,0,1,0,1,1,1,1,0,0,1,0,1,1,0,1];
 let cases = SOUS_VERRE_1.slice(), audio = null, lecture = null, pas = 0;
+// La grille tient dans l'adresse : 16 cases = 16 bits = 4 caractères hexadécimaux (#a5c3). Un lien partagé rejoue la même mélodie.
+const versHash = c => c.reduce((n, o, k) => n | (o << k), 0).toString(16).padStart(4, "0");
+const depuisHash = h => /^[0-9a-f]{4}$/i.test(h) ? Array.from({ length: 16 }, (_, k) => (parseInt(h, 16) >> k) & 1) : null;
+const lu = depuisHash(location.hash.slice(1)); if (lu) cases = lu;
 
 function freq(d) { const o = Math.floor(d / 5), k = ((d % 5) + 5) % 5; return RE * 2 ** (o + GAMME[k] / 12); }
 
@@ -49,6 +53,8 @@ function arcs(i, j, o) {            // i colonne, j ligne depuis le bas ; arcs c
 }
 
 function dessiner() {
+  history.replaceState(null, "", "#" + versHash(cases));   // l'adresse suit la grille
+  const lien = document.getElementById("lien"); if (lien) lien.textContent = location.href;
   const g = document.getElementById("grille");
   g.innerHTML = "";
   cases.forEach((o, k) => {
@@ -94,12 +100,14 @@ function tic() {
 }
 
 document.getElementById("jouer").onclick = e => {
-  if (lecture) { clearInterval(lecture); lecture = null; e.target.textContent = "▶ Jouer"; e.target.classList.remove("actif"); return; }
+  if (lecture) { clearInterval(lecture); lecture = null; e.target.textContent = "▶ Play"; e.target.classList.remove("actif"); return; }
   pas = 0; tic(); lecture = setInterval(tic, PAS * 1000);
-  e.target.textContent = "■ Arrêter"; e.target.classList.add("actif");
+  e.target.textContent = "■ Stop"; e.target.classList.add("actif");
 };
 document.getElementById("hasard").onclick = () => { cases = cases.map(() => Math.random() < 0.5 ? 0 : 1); dessiner(); };
 document.getElementById("s1").onclick = () => { cases = SOUS_VERRE_1.slice(); dessiner(); };
+document.getElementById("copier").onclick = e => { navigator.clipboard?.writeText(location.href); e.target.textContent = "Link copied ✓"; setTimeout(() => e.target.textContent = "Copy link", 1500); };
+window.addEventListener("hashchange", () => { const c = depuisHash(location.hash.slice(1)); if (c) { cases = c; dessiner(); } });
 dessiner();
 </script>
 </body>
